@@ -76,4 +76,40 @@ class SpeechLifecycleTest {
         assertFalse(s.request("lap2", 8000)); assertEquals(0, s.completed)
         assertEquals(SpeechLifecycle.Phase.CLOSED, s.phase)
     }
+    @Test fun requestInsideMinimumGapWaitsInsteadOfBeingDropped() {
+        val s = prepared(); s.submit("card-1", "a"); assertEquals("card-1", s.takePending(1000)?.key)
+        s.done(); assertTrue(s.submit("card-2", "b"))
+        assertEquals(2000L, s.pendingDelay(1500)); assertNull(s.takePending(1500))
+        assertEquals("card-2", s.pending?.key)
+        assertEquals(0L, s.pendingDelay(3500)); assertEquals("b", s.takePending(3500)?.text)
+        assertNull(s.pending); assertEquals(2, s.requested)
+    }
+    @Test fun latestLapRequestedWhileSpeakingIsSpokenAfterwards() {
+        val s = prepared(); s.submit("1-0-1", "lap1"); s.takePending(1000)
+        s.submit("1-1-2", "lap2"); s.submit("1-2-3", "lap3")
+        assertNull(s.pendingDelay(5000)); assertNull(s.takePending(5000))
+        s.done(); assertEquals("lap3", s.takePending(6000)?.text); assertNull(s.pending)
+    }
+    @Test fun restartRequestSurvivesTheCancellationBeforeIt() {
+        val s = prepared(); s.submit("1-0-1", "old"); s.takePending(1000)
+        assertTrue(s.cancel()); s.submit("2-0-1", "new"); assertNull(s.takePending(5000))
+        s.stopAcknowledged(); assertEquals("new", s.takePending(5000)?.text)
+    }
+    @Test fun requestDuringInitializationIsKeptUntilConfigured() {
+        val s = SpeechLifecycle(); s.begin(); assertTrue(s.submit("card-1", "a"))
+        assertNull(s.pendingDelay(1000)); s.configured()
+        assertEquals("card-1", s.takePending(1000)?.key)
+    }
+    @Test fun stopFailureAndCloseDropTheWaitingRequest() {
+        val gap = prepared(); gap.submit("a", "a"); gap.takePending(1000); gap.done(); gap.submit("b", "b")
+        assertFalse(gap.cancel()); assertNull(gap.pending)
+        val failed = prepared(); failed.submit("a", "a"); failed.fail("E")
+        assertNull(failed.pending); assertFalse(failed.submit("b", "b"))
+        val closed = prepared(); closed.submit("a", "a"); closed.close()
+        assertNull(closed.pending); assertFalse(closed.submit("b", "b"))
+    }
+    @Test fun spokenKeyDoesNotReplaceAWaitingRequest() {
+        val s = prepared(); s.submit("a", "a"); s.takePending(1000); s.submit("b", "b")
+        assertFalse(s.submit("a", "a")); assertEquals("b", s.pending?.key)
+    }
 }

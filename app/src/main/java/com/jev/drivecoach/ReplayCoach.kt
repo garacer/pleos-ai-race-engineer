@@ -41,6 +41,9 @@ class VoiceGate {
         if(key in keys || (lastAt != Long.MIN_VALUE && now-lastAt<2500)) return false
         keys.add(key);lastAt=now;return true
     }
+    fun seen(key: String) = key in keys
+    /** Milliseconds until the minimum gap since the last accepted request has passed. */
+    fun waitMs(now: Long): Long = if(lastAt == Long.MIN_VALUE) 0 else (2500-(now-lastAt)).coerceAtLeast(0)
 }
 internal fun offlineKorean(language: String, networkRequired: Boolean) = language in listOf("ko", "kor") && !networkRequired
 internal fun detailsAllowed(requiresOptimization: Boolean?, activeRestrictions: Int?) = requiresOptimization == false && activeRestrictions == 0

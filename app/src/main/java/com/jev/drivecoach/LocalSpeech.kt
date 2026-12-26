@@ -24,7 +24,7 @@ class LocalSpeech(private val context: Context, private val changed: (String) ->
         if (Looper.myLooper() == handler.looper) action() else handler.post { action() }
     }
     private fun event(action: () -> Unit) = onMain {
-        if (state.phase != SpeechLifecycle.Phase.CLOSED) action()
+        if (state.phase != SpeechLifecycle.Phase.CLOSED) { action(); sendPending() }
     }
     private fun record(event: String) {
         val value = JSONObject().put("mode", "ON_DEVICE").put("locale", "ko-KR")
@@ -107,8 +107,17 @@ class LocalSpeech(private val context: Context, private val changed: (String) ->
             record("LISTENER_REGISTERED")
         } catch (e: Exception) { if (state.fail(e.javaClass.simpleName)) unavailable("INIT_EXCEPTION") }
     }
-    fun speak(key: String, text: String) = onMain {
-        if (text.isBlank() || !state.request(key, SystemClock.elapsedRealtime())) return@onMain
+    /** Speaks now, or as soon as the engine is free and the minimum gap has passed. Only the latest waiting request is kept. */
+    fun speak(key: String, text: String) = onMain { if (state.submit(key, text)) sendPending() }
+    private val pendingRetry = Runnable { sendPending() }
+    private fun sendPending() {
+        handler.removeCallbacks(pendingRetry)
+        val now = SystemClock.elapsedRealtime()
+        val delay = state.pendingDelay(now) ?: return
+        if (delay > 0) { handler.postDelayed(pendingRetry, delay); return }
+        state.takePending(now)?.let { send(it.key, it.text) }
+    }
+    private fun send(key: String, text: String) {
         record("REQUEST")
         val deadline = Runnable {
             if (state.requestTimeout(key)) {
@@ -121,7 +130,9 @@ class LocalSpeech(private val context: Context, private val changed: (String) ->
         catch (e: Exception) { if (state.fail(e.javaClass.simpleName)) unavailable("REQUEST_EXCEPTION") }
     }
     fun canRequestForTest(): Boolean = state.canRequest
+    /** Also drops a request that is still waiting. */
     fun stop() = onMain {
+        handler.removeCallbacks(pendingRetry)
         if (!state.cancel()) return@onMain
         clearRequestDeadline(); record("CANCELLING"); handler.postDelayed(cancelDeadline, 3000)
         try { tts?.stop() }

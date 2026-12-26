@@ -29,15 +29,11 @@ class HighlightActivity : Activity() {
     private var voiceText = ""
     private var speakCount = 0
     private var lines: List<String> = emptyList()
-    /** Card asked for while the previous one is still being spoken; spoken as soon as the engine is free. */
-    private var pendingCard: Int? = null
 
     private fun speakCard(n: Int) {
         val text = lines.getOrNull(n) ?: return
-        if (voice.canRequestForTest()) { pendingCard = null; voice.speak("card-${++speakCount}", text) }
-        else pendingCard = n
+        voice.speak("card-${++speakCount}", text) // waits inside LocalSpeech while the previous card is spoken
     }
-    private fun cancelSpeech() { pendingCard = null; voice.stop() }
 
     private fun js(call: String) { if (pageReady) web.evaluateJavascript(call, null) }
     private fun q(s: String) = JSONObject.quote(s)
@@ -87,8 +83,8 @@ class HighlightActivity : Activity() {
                 val u = request.url
                 if (u.scheme == "jev" && u.host == "speak" && detailsAllowed) {
                     u.getQueryParameter("card")?.toIntOrNull()?.let { speakCard(it) }
-                } else if (u.scheme == "jev" && u.host == "stop") cancelSpeech()
-                else if (u.scheme == "jev" && u.host == "back") { cancelSpeech(); finish() }
+                } else if (u.scheme == "jev" && u.host == "stop") voice.stop()
+                else if (u.scheme == "jev" && u.host == "back") { voice.stop(); finish() }
                 return true
             }
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -104,19 +100,18 @@ class HighlightActivity : Activity() {
         }
         voice = LocalSpeech(this) { status ->
             if (speakCount > 0) { voiceText = status; pushState() }
-            pendingCard?.let { if (detailsAllowed && voice.canRequestForTest()) speakCard(it) }
         }
         sdk = ReadOnlyDoorProvider(this) { state ->
             vehicleText = if (state.freshness(SystemClock.elapsedRealtime()) == "LIVE") "차량 SDK 연결 · 문 상태 ${state.value}" else "차량 SDK 대기"
             pushState()
         }
-        ux = UxPolicy(this) { allowed, _ -> detailsAllowed = allowed; if (!allowed) cancelSpeech(); pushState() }
+        ux = UxPolicy(this) { allowed, _ -> detailsAllowed = allowed; if (!allowed) voice.stop(); pushState() }
         setContentView(web)
         val html = assets.open("debrief.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
         web.loadDataWithBaseURL("https://jev.invalid/", html, "text/html", "UTF-8", null)
         voice.initialize()
     }
     override fun onStart() { super.onStart(); sdk.connect(); ux.start() }
-    override fun onStop() { cancelSpeech(); sdk.disconnect(); ux.stop(); super.onStop() }
+    override fun onStop() { voice.stop(); sdk.disconnect(); ux.stop(); super.onStop() }
     override fun onDestroy() { voice.close(); pageReady = false; web.stopLoading(); web.destroy(); super.onDestroy() }
 }

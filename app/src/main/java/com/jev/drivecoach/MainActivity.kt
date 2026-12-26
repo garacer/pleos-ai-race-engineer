@@ -38,6 +38,8 @@ class MainActivity: Activity() {
     private lateinit var sessionPanel:TextView
     private var demoStage="READY"
     private var dynamicVoice=false
+    /** Bumped by the lap buttons so that going back to a lap already heard speaks it again. */
+    private var visit=0
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,11 +87,11 @@ class MainActivity: Activity() {
         playback=label(lapCard,"",12f,muted)
         val transport=hbox(lapCard)
         val restart=chip(transport,"⏮ 처음") { demoStage="REPLAY";speech.stop();sample.stop();session.restart();showLap(true);scheduleTick() };detailedViews.add(restart)
-        val previous=chip(transport,"◀ 이전 랩") { session.previous();showLap(true);scheduleTick() };detailedViews.add(previous)
+        val previous=chip(transport,"◀ 이전 랩") { session.previous();visit++;showLap(true);scheduleTick() };detailedViews.add(previous)
         chip(transport,"▶ 재생",true) { demoStage="REPLAY";sample.stop();session.play();showLap(true);scheduleTick() }
         chip(transport,"⏸ 일시중지") { session.pause();handler.removeCallbacks(tick);speech.stop();sample.stop();showLap(false) }
         chip(transport,"⏹ 중지") { session.stop();handler.removeCallbacks(tick);speech.stop();sample.stop();showLap(false) }
-        chip(transport,"다음 랩 ▶") { session.next();showLap(true);scheduleTick() }
+        chip(transport,"다음 랩 ▶") { session.next();visit++;showLap(true);scheduleTick() }
         val compareCard=card(left,"섹터 · 베스트 비교");detailedViews.add(compareCard)
         detail=label(compareCard,"",15f)
         val compareRow=hbox(compareCard)
@@ -146,7 +148,7 @@ class MainActivity: Activity() {
         }+" · 동적 음성 "+(if(dynamicVoice)"선택됨 · 완료/오류는 음성 상태 참조"else"꺼짐")
         renderDetailMode()
         playback.text="재생: ${session.state} · 검토용 10초/랩 (실제 랩 경과시간 아님)"
-        if(dynamicVoice && voice && session.state=="PLAYING") speech.speak("${session.runId}-${lap.number}",result.voiceText)
+        if(dynamicVoice && voice && session.state=="PLAYING") speech.speak("${session.runId}-$visit-${lap.number}",result.voiceText)
     }
     private fun scheduleTick() { handler.removeCallbacks(tick);if(session.state=="PLAYING") handler.postDelayed(tick,10000) }
     private val tick=object:Runnable {
